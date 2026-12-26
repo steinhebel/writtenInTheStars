@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>The Stars Say What?</title>
+
+<style>
+* { box-sizing: border-box; }
+html, body {
+  height: 100%; margin: 0;
+  font-family: Arial, Helvetica, sans-serif;
+  background: linear-gradient(135deg, #020617, #334155);
+}
+body { display: flex; align-items: center; justify-content: center; }
+
+.card {
+  background: #000; color: #fff; width: 360px;
+  border-radius: 18px; padding: 24px 20px 22px;
+  box-shadow: 0 20px 40px rgba(0,0,0,.65);
+  text-align: center;
+}
+
+h1 { margin: 0 0 18px; font-size: 24px; letter-spacing: .6px; }
+
+/* ===== Orb Window ===== */
+.window {
+  position: relative;
+  width: 220px; height: 220px;
+  margin: 0 auto 18px;
+  border-radius: 50%;
+  overflow: hidden;
+  cursor: pointer;
+  background: radial-gradient(circle at 30% 30%, #6caeff, #1e3a8a 65%, #081633 100%);
+  box-shadow: inset 0 0 36px rgba(0,0,0,.75);
+}
+
+canvas { position: absolute; inset: 0; z-index: 0; }
+
+/* Feathered edge */
+.window::after {
+  content:'';
+  position:absolute; inset:0;
+  border-radius:50%; pointer-events:none; z-index:3;
+  background: radial-gradient(circle,
+    rgba(0,0,0,0) 60%,
+    rgba(0,0,0,.25) 80%,
+    rgba(0,0,0,.85) 100%);
+}
+
+.prompt, .answer { z-index:2; }
+
+.prompt {
+  position:absolute; left:50%; top:50%; transform:translate(-50%,-50%);
+  background:rgba(255,255,255,.95); color:#000;
+  padding:10px 14px; border-radius:10px;
+  font-weight:700; font-size:14px;
+  box-shadow:0 8px 24px rgba(0,0,0,.35);
+  opacity:0; transition:opacity .4s ease;
+  pointer-events:none;
+}
+.prompt.show { opacity:1; }
+
+.answer {
+  position:absolute; inset:0;
+  display:flex; flex-direction:column;
+  align-items:center; justify-content:center;
+  opacity:0; transform:scale(0.9);
+  transition:opacity .3s ease, transform .3s cubic-bezier(.2,1.6,.4,1);
+  pointer-events:none;
+}
+.answer.visible { opacity:1; transform:scale(1); }
+
+.answer-line {
+  font-weight:800; font-size:22px; max-width:75%; line-height:1.15;
+  color:#fff;
+  text-shadow:
+    -1px -1px 0 #000,
+     1px -1px 0 #000,
+    -1px  1px 0 #000,
+     1px  1px 0 #000,
+     0 0 22px rgba(180,230,255,1);
+}
+
+/* Controls */
+.personality { display:flex; align-items:center; justify-content:center; gap:10px; font-size:13px; color:#cbd5f5; }
+.btn { background:#111827; padding:4px 8px; border-radius:6px; cursor:pointer; }
+.btn:hover { background:#1f2937; }
+.selector { background:#fff; color:#000; border-radius:6px; padding:4px 8px; min-width:120px; cursor:pointer; position:relative; }
+.menu { position:absolute; bottom:38px; left:50%; transform:translateX(-50%); background:#fff; border-radius:8px; box-shadow:0 10px 30px rgba(0,0,0,.45); padding:6px 0; display:none; }
+.menu div { padding:6px 14px; cursor:pointer; }
+.menu div:hover { background:#e5e7eb; }
+.menu.show { display:block; }
+</style>
+</head>
+<body>
+
+<div class="card">
+  <h1>The Stars Say What?</h1>
+
+  <div id="window" class="window">
+    <canvas id="stars"></canvas>
+    <div id="prompt" class="prompt">Tap or shake now to know!</div>
+    <div id="answer" class="answer">
+      <div id="a1" class="answer-line"></div>
+      <div id="a2" class="answer-line"></div>
+    </div>
+  </div>
+
+  <div class="personality">
+    <div id="prev" class="btn">◀</div>
+    <div id="selector" class="selector"><span id="mode">Classic</span><div id="menu" class="menu"></div></div>
+    <div id="next" class="btn">▶</div>
+  </div>
+</div>
+
+<script>
+/* ===== PERSONALITIES ===== */
+const MODES = {
+  Classic:['it is certain','without a doubt','most likely','outlook good','definitely a maybe','drawing a blank here','answer is in another star','very doubtful','signs point to yes','the stars say yes','yes, definitely','you may rely on it','outlook not so good'],
+  Fortune:['good fortune favors you','trust your intuition','great prosperity awaits','now is the right time','a pleasant surprise is coming','patience will be rewarded','change is inevitable','a journey brings insight','listen closely to advice','opportunity approaches','this moment matters','something lost returns'],
+  Cryptic:['wait for the tide','wisdom begets uncertainty','signs within signs','the answer sleeps','time is both lock and key','truth arrives sideways','the veil thins','all things may align','watch before acting','silence speaks truth','shadows obscure intent','the moment passes'],
+  Sarcastic:['oh sure, totally','this oughtta end well','fantastic idea','what could go wrong','"air" "quotes"','absolutely… not','good luck with that','"okay"','that’s your question?','ask again, again','ask someone over there','obviously, and why not?','yeah, as if'],
+  IT:['try turning it off and back on','works on my machine','oh, you’re running windoze','need to create a ticket','that’s a known issue','permissions problem','cannot reproduce','needs a restart','expected behavior','check the logs','out of scope','it depends','did you clear your cache','use a different browser','linux. what’s the question?'],
+  Management:['let’s circle back','we’ll revisit next quarter','align on next steps','take this offline','need stakeholder buy‑in','right‑size the plan','add it to the roadmap','we’re on track','action item noted','what’s the ask here','great discussion','let’s socialize this','and I’ll need that by tomorrow','in person preferred','sorry, I was on mute','oops, guess I wasn’t on mute'],
+  AI:['🤖 lining things up...','✨ ...hallucinating...','🔮 excellent idea!','📊 generating response...','✅ humans like emojis','❓ add more tokens to continue','⚠️ recommend probabilistic caution','🧠 heuristic alignment suggests proceed']
+};
+
+const MODE_COLORS = {
+  Classic:'#ffffff', Fortune:'#ffe6a7', Cryptic:'#c7b7ff', Sarcastic:'#ffd6d6', IT:'#b9f5d8', Management:'#e5e5e5', AI:'#b5f0ff'
+};
+
+/* ===== STATE ===== */
+const canvas = document.getElementById('stars');
+const ctx = canvas.getContext('2d');
+const promptEl = document.getElementById('prompt');
+const answerEl = document.getElementById('answer');
+const a1 = document.getElementById('a1');
+const a2 = document.getElementById('a2');
+const modeEl = document.getElementById('mode');
+const menuEl = document.getElementById('menu');
+const modes = Object.keys(MODES);
+
+let modeIndex = 0;
+let stars = [];
+let phase = 'idle'; // idle | warp
+let frame = 0;
+let warpFrames = 20;
+
+/* ===== CANVAS ===== */
+function resizeCanvas(){
+  const r = canvas.getBoundingClientRect();
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = r.width * dpr;
+  canvas.height = r.height * dpr;
+  ctx.setTransform(1,0,0,1,0,0);
+}
+
+/* ===== STARS ===== */
+function initStars(){
+  stars=[];
+  for(let i=0;i<280;i++){
+    const angle = Math.random()*Math.PI*2;
+    const dist = Math.random()*canvas.width*0.5;
+    stars.push({
+      x: canvas.width/2 + Math.cos(angle)*dist,
+      y: canvas.height/2 + Math.sin(angle)*dist,
+      z: Math.random(),
+      r: Math.random()*1.5+0.6,
+      a: Math.random()*0.6+0.4
+    });
+  }
+}
+
+function draw(color){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+
+  stars.forEach((s,i)=>{
+    if(phase === 'warp'){
+      s.z -= 0.06;
+      if(s.z <= 0) s.z = 1;
+    } else {
+      s.z += Math.sin(frame * 0.02 + s.x) * 0.0004;
+      s.z = Math.min(Math.max(s.z, 0.2), 1);
+    }
+
+    const k = 1 / s.z;
+    const px = (s.x - canvas.width/2) * k + canvas.width/2;
+    const py = (s.y - canvas.height/2) * k + canvas.height/2;
+    const size = s.r * k;
+
+    // central streak star
+    if(phase==='warp' && i===0){
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = size * 1.2;
+      ctx.beginPath();
+      ctx.moveTo(canvas.width/2, canvas.height/2);
+      ctx.lineTo(px, py);
+      ctx.stroke();
+    }
+
+    const brightness = phase==='warp' ? Math.min(1, s.a * 1.6) : s.a;
+    ctx.globalAlpha = brightness;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(px, py, size, 0, Math.PI*2);
+    ctx.fill();
+  });
+}
+
+function animate(color){
+  frame++;
+
+  if(phase === 'warp' && frame > warpFrames){
+    phase = 'idle';
+    frame = 0;
+    answerEl.classList.add('visible');
+  }
+
+  draw(color);
+  requestAnimationFrame(()=>animate(color));
+}
+
+/* ===== UI ===== */
+function resetUI(){ promptEl.classList.add('show'); answerEl.classList.remove('visible'); }
+
+function reveal(){
+  promptEl.classList.remove('show');
+  answerEl.classList.remove('visible');
+
+  const mode = modes[modeIndex];
+  const list = MODES[mode];
+  const pick = list[Math.floor(Math.random()*list.length)];
+  const w = pick.split(' ');
+  const m = Math.ceil(w.length/2);
+  a1.textContent = w.slice(0,m).join(' ');
+  a2.textContent = w.slice(m).join(' ');
+
+  warpFrames = 18 + Math.floor(Math.random()*6); // 18–23 frames
+  phase = 'warp';
+  frame = 0;
+}
+
+/* ===== INIT ===== */
+resizeCanvas(); initStars(); resetUI(); animate(MODE_COLORS.Classic);
+window.addEventListener('resize',()=>{ resizeCanvas(); initStars(); });
+document.getElementById('window').onclick = reveal;
+
+modes.forEach((m,i)=>{
+  const d=document.createElement('div'); d.textContent=m;
+  d.onclick=()=>{ modeIndex=i; modeEl.textContent=m; menuEl.classList.remove('show'); resetUI(); };
+  menuEl.appendChild(d);
+});
+selector.onclick=e=>{ e.stopPropagation(); menuEl.classList.toggle('show'); };
+document.body.onclick=()=>menuEl.classList.remove('show');
+document.getElementById('prev').onclick=()=>{ modeIndex=(modeIndex-1+modes.length)%modes.length; modeEl.textContent=modes[modeIndex]; resetUI(); };
+document.getElementById('next').onclick=()=>{ modeIndex=(modeIndex+1)%modes.length; modeEl.textContent=modes[modeIndex]; resetUI(); };
+</script>
+</body>
+</html>
